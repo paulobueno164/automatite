@@ -25,6 +25,22 @@ export function isSafeUrl(url: string): boolean {
     const privateIpRegex = /^(10\.|127\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|192\.168\.)/;
     if (privateIpRegex.test(hostname)) return false;
 
+    // RFC 6598 - Shared Address Space (100.64.0.0/10)
+    const sharedAddressSpaceRegex = /^100\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\./;
+    if (sharedAddressSpaceRegex.test(hostname)) return false;
+
+    // IPv6 local ranges (fc00::/7, fe80::/10)
+    if (
+      hostname.startsWith("[fc") ||
+      hostname.startsWith("[fd") ||
+      hostname.startsWith("[fe8") ||
+      hostname.startsWith("[fe9") ||
+      hostname.startsWith("[fea") ||
+      hostname.startsWith("[feb")
+    ) {
+      return false;
+    }
+
     return true;
   } catch {
     return false;
