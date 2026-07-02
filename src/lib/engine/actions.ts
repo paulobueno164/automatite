@@ -29,8 +29,15 @@ export type EngineContext = {
 };
 
 /** Substitui placeholders {campo} numa string usando o contexto. */
-function interpolate(value: unknown, ctx: EngineContext): unknown {
+export function interpolate(value: unknown, ctx: EngineContext): unknown {
   if (typeof value === "string") {
+    // Se a string for EXATAMENTE "{campo}", retorna o valor original (preserva tipo para arrays/objetos)
+    const match = value.match(/^\{([\w.]+)\}$/);
+    if (match) {
+      const v = ctx.data[match[1]];
+      return v !== undefined ? v : value;
+    }
+
     return value.replace(/\{([\w.]+)\}/g, (_, key) => {
       const v = ctx.data[key];
       return v === undefined || v === null ? `{${key}}` : String(v);
@@ -382,12 +389,42 @@ export async function runAction(action: Action, ctx: EngineContext): Promise<Exe
         };
       }
 
+      case "loop": {
+        const items = parseLoopItems(params.items);
+        if (items.length === 0) {
+          return ok(action, label, "Nenhum item para iterar");
+        }
+        return ok(action, label, `Iniciando iteração sobre ${items.length} itens`, {
+          count: items.length,
+        });
+      }
+
       default:
         return fail(action, label, `Ação desconhecida: ${action.type}`);
     }
   } catch (err) {
     return fail(action, label, err instanceof Error ? err.message : String(err));
   }
+}
+
+/** Unifica a extração de itens de diversos formatos (JSON array, CSV, objeto único). */
+export function parseLoopItems(input: unknown): any[] {
+  if (!input) return [];
+  if (Array.isArray(input)) return input;
+  if (typeof input === "string") {
+    const s = input.trim();
+    if (s.startsWith("[") && s.endsWith("]")) {
+      try {
+        const parsed = JSON.parse(s);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+        // ignore
+      }
+    }
+    return s.split(",").map((v) => v.trim()).filter(Boolean);
+  }
+  if (typeof input === "object") return [input];
+  return [input];
 }
 
 function ok(action: Action, label: string, detail: string, output?: unknown): ExecutionStep {
