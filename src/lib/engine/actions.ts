@@ -29,7 +29,7 @@ export type EngineContext = {
 };
 
 /** Substitui placeholders {campo} numa string usando o contexto. */
-function interpolate(value: unknown, ctx: EngineContext): unknown {
+export function interpolate(value: unknown, ctx: EngineContext): unknown {
   if (typeof value === "string") {
     return value.replace(/\{([\w.]+)\}/g, (_, key) => {
       const v = ctx.data[key];
@@ -43,6 +43,30 @@ function interpolate(value: unknown, ctx: EngineContext): unknown {
     );
   }
   return value;
+}
+
+/**
+ * Tenta extrair uma lista de itens de diversos formatos (JSON array, CSV string).
+ */
+export function parseLoopItems(input: unknown): unknown[] {
+  if (Array.isArray(input)) return input;
+  if (typeof input === "string") {
+    const trimmed = input.trim();
+    // Tenta JSON se parecer com array
+    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+        // segue para CSV
+      }
+    }
+    // Fallback: CSV simples
+    if (trimmed.length > 0) {
+      return trimmed.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+  }
+  return [];
 }
 
 /**
@@ -380,6 +404,14 @@ export async function runAction(action: Action, ctx: EngineContext): Promise<Exe
           detail: `Aguardando aprovação manual de ${params.to ?? "administrador"}`,
           output: { to: params.to, subject: params.subject },
         };
+      }
+
+      case "loop": {
+        const items = parseLoopItems(params.items);
+        if (items.length === 0) {
+          return ok(action, label, "Lista de itens vazia, nada para repetir", { items_count: 0 });
+        }
+        return ok(action, label, `Iniciando repetição para ${items.length} itens`, { items_count: items.length, items });
       }
 
       default:
