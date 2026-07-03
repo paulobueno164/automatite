@@ -28,6 +28,17 @@ describe("isSafeUrl", () => {
     expect(isSafeUrl("http://169.254.169.254")).toBe(false);
   });
 
+  it("should block Shared Address Space (RFC 6598)", () => {
+    expect(isSafeUrl("http://100.64.0.1")).toBe(false);
+    expect(isSafeUrl("http://100.127.255.255")).toBe(false);
+  });
+
+  it("should block IPv6 private and local ranges", () => {
+    expect(isSafeUrl("http://[fc00::1]")).toBe(false);
+    expect(isSafeUrl("http://[fe80::1]")).toBe(false);
+    expect(isSafeUrl("http://[::ffff:127.0.0.1]")).toBe(false);
+  });
+
   it("should block .local domains", () => {
     expect(isSafeUrl("http://myserver.local")).toBe(false);
   });
