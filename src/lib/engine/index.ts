@@ -5,7 +5,7 @@ import { resolveApiKey } from "../anthropic";
 import { getTier, startOfMonth } from "../tiers";
 import { loadUserIntegrations } from "../integrations";
 import { computeNextRun } from "../schedule";
-import { runAction, EngineContext } from "./actions";
+import { runAction, EngineContext, interpolate, parseLoopItems } from "./actions";
 import { captureFormToCrm } from "../capture-form-crm";
 
 export class ExecutionLimitError extends Error {
@@ -129,18 +129,49 @@ async function runActionSequence(
   if (resumePath) {
     const parts = resumePath.split(".");
     const currentIndex = parseInt(parts[0], 10);
-    const branchKey = parts[1]; // "if_true" | "if_false"
-    const remainingPath = parts.slice(2).join(".");
-
+    const branchKey = parts[1]; // "if_true" | "if_false" | "loop_actions"
     const action = actions[currentIndex];
-    const branchActions = action.params?.[branchKey];
 
-    if (Array.isArray(branchActions)) {
-      const subResult = await runActionSequence(branchActions, ctx, steps, {
-        resumePath: remainingPath || undefined,
-      });
-      if (subResult.paused) {
-        return { paused: true, pausedPath: `${currentIndex}.${branchKey}.${subResult.pausedPath}` };
+    if (branchKey === "loop_actions") {
+      const itemIdx = parseInt(parts[2], 10);
+      const remainingPath = parts.slice(3).join(".");
+      const loopActions = action.params?.loop_actions;
+
+      if (Array.isArray(loopActions)) {
+        const items = parseLoopItems(interpolate(action.params?.items, ctx));
+
+        // Retoma o loop a partir do itemIdx
+        for (let i = itemIdx; i < items.length; i++) {
+          const item = items[i];
+          const prevItem = ctx.data.loop_item;
+          const prevIndex = ctx.data.loop_index;
+          ctx.data.loop_item = item;
+          ctx.data.loop_index = i;
+
+          const subResult = await runActionSequence(loopActions, ctx, steps, {
+            resumePath: i === itemIdx ? remainingPath || undefined : undefined,
+          });
+
+          ctx.data.loop_item = prevItem;
+          ctx.data.loop_index = prevIndex;
+
+          if (subResult.paused) {
+            return { paused: true, pausedPath: `${currentIndex}.loop_actions.${i}.${subResult.pausedPath}` };
+          }
+        }
+      }
+    } else {
+      // Lógica existente para condition (if_true / if_false)
+      const remainingPath = parts.slice(2).join(".");
+      const branchActions = action.params?.[branchKey];
+
+      if (Array.isArray(branchActions)) {
+        const subResult = await runActionSequence(branchActions, ctx, steps, {
+          resumePath: remainingPath || undefined,
+        });
+        if (subResult.paused) {
+          return { paused: true, pausedPath: `${currentIndex}.${branchKey}.${subResult.pausedPath}` };
+        }
       }
     }
 
@@ -167,6 +198,36 @@ async function runActionSequence(
         const subResult = await runActionSequence(branchActions, ctx, steps);
         if (subResult.paused) {
           return { paused: true, pausedPath: `${i}.${branchKey}.${subResult.pausedPath}` };
+        }
+      }
+    }
+
+    // Se for um loop e tiver ações, itera sobre os itens.
+    if (action.type === "loop" && step.status === "success") {
+      const loopActions = action.params?.loop_actions;
+      if (Array.isArray(loopActions) && loopActions.length > 0) {
+        const items = parseLoopItems(interpolate(action.params?.items, ctx));
+
+        for (let itemIdx = 0; itemIdx < items.length; itemIdx++) {
+          const item = items[itemIdx];
+          // Injeta o item atual no contexto para uso pelas ações internas do loop
+          const prevItem = ctx.data.loop_item;
+          const prevIndex = ctx.data.loop_index;
+          ctx.data.loop_item = item;
+          ctx.data.loop_index = itemIdx;
+
+          const subResult = await runActionSequence(loopActions, ctx, steps);
+
+          // Restaura o contexto anterior
+          ctx.data.loop_item = prevItem;
+          ctx.data.loop_index = prevIndex;
+
+          if (subResult.paused) {
+            return {
+              paused: true,
+              pausedPath: `${i}.loop_actions.${itemIdx}.${subResult.pausedPath}`
+            };
+          }
         }
       }
     }
