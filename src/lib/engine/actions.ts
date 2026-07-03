@@ -382,6 +382,57 @@ export async function runAction(action: Action, ctx: EngineContext): Promise<Exe
         };
       }
 
+      case "storage_set": {
+        const key = String(params.key ?? "");
+        const value = typeof params.value === "string" ? params.value : JSON.stringify(params.value ?? {});
+        if (!key) return fail(action, label, "Chave (key) ausente");
+
+        await prisma.storage.upsert({
+          where: { userId_key: { userId: ctx.userId, key } },
+          update: { value },
+          create: { userId: ctx.userId, key, value },
+        });
+        return ok(action, label, `Valor salvo na chave "${key}"`, { key, value });
+      }
+
+      case "storage_get": {
+        const key = String(params.key ?? "");
+        if (!key) return fail(action, label, "Chave (key) ausente");
+
+        const record = await prisma.storage.findUnique({
+          where: { userId_key: { userId: ctx.userId, key } },
+        });
+        const val = record?.value;
+        let parsed = val;
+        if (val) {
+          const trimmed = val.trim();
+          if (
+            (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+            (trimmed.startsWith("[") && trimmed.endsWith("]"))
+          ) {
+            try {
+              parsed = JSON.parse(val);
+            } catch {
+              // keep as string
+            }
+          }
+        }
+        ctx.data[key] = parsed;
+        return ok(action, label, record ? `Valor recuperado de "${key}"` : `Chave "${key}" não encontrada`, {
+          key,
+          value: parsed,
+          found: !!record,
+        });
+      }
+
+      case "loop": {
+        const items = params.items;
+        if (!items || !Array.isArray(items)) {
+          return fail(action, label, "Ação Loop requer uma lista (array) de itens");
+        }
+        return ok(action, label, `Iniciando loop sobre ${items.length} itens`, { count: items.length });
+      }
+
       default:
         return fail(action, label, `Ação desconhecida: ${action.type}`);
     }
