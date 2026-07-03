@@ -22,9 +22,10 @@ export class ExecutionLimitError extends Error {
 export async function runAutomation(
   automationId: string,
   payload: Record<string, unknown>,
-  options: { isInternal?: boolean } = {}
+  options: { isInternal?: boolean; automation?: any } = {}
 ): Promise<{ executionId: string; status: string; steps: ExecutionStep[]; userId: string }> {
-  const automation = await prisma.automation.findUnique({
+  // Otimização Bolt: usa automação pré-carregada se disponível, evitando N+1 queries em agendamentos/ferramentas.
+  const automation = options.automation ?? await prisma.automation.findUnique({
     where: { id: automationId },
     include: { user: true },
   });
@@ -253,9 +254,10 @@ export async function resumeAutomation(
  * e pelo scheduler in-process (instrumentation).
  */
 export async function runDueSchedules(now: Date = new Date()): Promise<{ ran: number; ids: string[] }> {
+  // Otimização Bolt: inclui o usuário para que o runAutomation não precise buscar novamente (evita N+1).
   const due = await prisma.automation.findMany({
     where: { active: true, nextRunAt: { not: null, lte: now } },
-    select: { id: true, triggerJson: true },
+    include: { user: true },
   });
 
   const ids: string[] = [];
@@ -275,7 +277,7 @@ export async function runDueSchedules(now: Date = new Date()): Promise<{ ran: nu
       await runAutomation(
         a.id,
         { _trigger: "schedule", _firedAt: now.toISOString() },
-        { isInternal: true }
+        { isInternal: true, automation: a }
       );
       ids.push(a.id);
     } catch {
