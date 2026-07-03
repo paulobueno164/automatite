@@ -6,3 +6,7 @@
 ## 2025-05-20 - [Lazy Loading Integrations in Execution Context]
 **Learning:** Pre-loading and decrypting all user integrations (AES-256-GCM) at the start of every automation run adds significant overhead, especially for flows that only use internal or AI actions. Moving to a lazy-loading pattern in the `EngineContext` avoids unnecessary DB queries and CPU-intensive decryption.
 **Action:** Use a getter function in execution contexts to fetch external credentials only when an action requires them.
+
+## 2025-05-25 - [Hydrated Object Reuse in Execution Flows]
+**Learning:** Passing only IDs between internal services (like `runAutomation`) often leads to redundant database lookups for the same entity (Automation + User). This creates a hidden N+1 problem during batch operations like scheduled runs.
+**Action:** Extend service signatures to accept optional pre-fetched (hydrated) objects. In batch loops, use `include` to fetch relations once and propagate the object down the call stack.
