@@ -9,11 +9,13 @@ export function ApiKeySettings({ keys, appOrigin }: { keys: KeyRow[]; appOrigin:
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [newKey, setNewKey] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function generate() {
     setError(null);
     setNewKey(null);
+    setCopied(false);
     setBusy(true);
     try {
       const res = await fetch("/api/settings/api-key", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
@@ -33,6 +35,12 @@ export function ApiKeySettings({ keys, appOrigin }: { keys: KeyRow[]; appOrigin:
     await fetch(`/api/settings/api-key?id=${id}`, { method: "DELETE" });
     router.refresh();
     setBusy(false);
+  }
+
+  function copyToClipboard(text: string) {
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   }
 
   const base = `${appOrigin}/api/v1`;
@@ -74,7 +82,16 @@ export function ApiKeySettings({ keys, appOrigin }: { keys: KeyRow[]; appOrigin:
 
       {newKey && (
         <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm">
-          <p className="font-medium text-green-800">Chave criada — copie agora:</p>
+          <div className="flex items-center justify-between">
+            <p className="font-medium text-green-800">Chave criada — copie agora:</p>
+            <button
+              onClick={() => copyToClipboard(newKey)}
+              className="text-xs font-semibold text-brand-700 hover:underline"
+              aria-label="Copiar chave API"
+            >
+              {copied ? "✓ Copiado!" : "Copiar"}
+            </button>
+          </div>
           <code className="mt-1 block break-all rounded bg-white p-2 text-xs">{newKey}</code>
         </div>
       )}
