@@ -28,11 +28,24 @@ export type EngineContext = {
   getIntegrations: () => Promise<Record<string, Credentials>>;
 };
 
+/** Busca valor em objeto aninhado via string de caminho "a.b.c". */
+function getDeep(obj: any, path: string): any {
+  if (!path) return undefined;
+  return path.split(".").reduce((acc, part) => acc && acc[part], obj);
+}
+
 /** Substitui placeholders {campo} numa string usando o contexto. */
-function interpolate(value: unknown, ctx: EngineContext): unknown {
+export function interpolate(value: unknown, ctx: EngineContext): unknown {
   if (typeof value === "string") {
+    // Se for exatamente um placeholder ex: "{items}", retornamos o valor bruto para manter o tipo (array/objeto)
+    const match = value.match(/^\{([\w.]+)\}$/);
+    if (match) {
+      const v = getDeep(ctx.data, match[1]);
+      return v === undefined || v === null ? value : v;
+    }
+
     return value.replace(/\{([\w.]+)\}/g, (_, key) => {
-      const v = ctx.data[key];
+      const v = getDeep(ctx.data, key);
       return v === undefined || v === null ? `{${key}}` : String(v);
     });
   }
@@ -43,6 +56,27 @@ function interpolate(value: unknown, ctx: EngineContext): unknown {
     );
   }
   return value;
+}
+
+/** Transforma entrada de loop (JSON, CSV ou valor único) em array. */
+export function parseLoopItems(input: unknown): any[] {
+  if (Array.isArray(input)) return input;
+  if (typeof input === "string") {
+    const trimmed = input.trim();
+    if ((trimmed.startsWith("[") && trimmed.endsWith("]")) || (trimmed.startsWith("{") && trimmed.endsWith("}"))) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        return Array.isArray(parsed) ? parsed : [parsed];
+      } catch {
+        // falha no parse JSON, tenta CSV abaixo
+      }
+    }
+    if (trimmed.includes(",")) {
+      return trimmed.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+    return trimmed ? [trimmed] : [];
+  }
+  return input ? [input] : [];
 }
 
 /**
@@ -380,6 +414,11 @@ export async function runAction(action: Action, ctx: EngineContext): Promise<Exe
           detail: `Aguardando aprovação manual de ${params.to ?? "administrador"}`,
           output: { to: params.to, subject: params.subject },
         };
+      }
+
+      case "loop": {
+        const items = parseLoopItems(params.items);
+        return ok(action, label, `Iniciando repetição com ${items.length} itens`, { items_count: items.length });
       }
 
       default:
