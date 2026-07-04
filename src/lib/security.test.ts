@@ -16,16 +16,24 @@ describe("isSafeUrl", () => {
     expect(isSafeUrl("https://localhost:3000")).toBe(false);
   });
 
-  it("should block private IP ranges (RFC 1918)", () => {
+  it("should block private IP ranges (RFC 1918) and Shared Address Space (RFC 6598)", () => {
     expect(isSafeUrl("http://10.0.0.1")).toBe(false);
     expect(isSafeUrl("http://172.16.0.1")).toBe(false);
     expect(isSafeUrl("http://172.31.255.255")).toBe(false);
     expect(isSafeUrl("http://192.168.1.1")).toBe(false);
     expect(isSafeUrl("https://192.168.0.100/admin")).toBe(false);
+    expect(isSafeUrl("http://100.64.0.1")).toBe(false);
+    expect(isSafeUrl("http://100.127.255.255")).toBe(false);
   });
 
   it("should block link-local IPs", () => {
     expect(isSafeUrl("http://169.254.169.254")).toBe(false);
+    expect(isSafeUrl("http://[fe80::1]")).toBe(false);
+  });
+
+  it("should block IPv6 private ranges (Unique Local)", () => {
+    expect(isSafeUrl("http://[fc00::1]")).toBe(false);
+    expect(isSafeUrl("http://[fd00::1]")).toBe(false);
   });
 
   it("should block .local domains", () => {
