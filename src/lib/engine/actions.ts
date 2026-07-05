@@ -370,6 +370,35 @@ export async function runAction(action: Action, ctx: EngineContext): Promise<Exe
         return ok(action, label, "Dados transformados pela IA", { transformed_output: out });
       }
 
+      case "ai_classify": {
+        const text = String(params.text ?? "");
+        const categories = String(params.categories ?? "");
+        if (!text) return fail(action, label, "Texto para classificar ausente");
+        if (!categories) return fail(action, label, "Categorias ausentes");
+        if (!ctx.apiKey) return fail(action, label, "Chave da Anthropic não configurada");
+
+        const client = new Anthropic({ apiKey: ctx.apiKey });
+        const resp = await client.messages.create({
+          model: process.env.ANTHROPIC_MODEL || "claude-3-5-sonnet-20240620",
+          max_tokens: 50,
+          messages: [
+            {
+              role: "user",
+              content: `Classifique o texto a seguir em UMA das categorias fornecidas: ${categories}\n\nTexto: ${text}\n\nRetorne APENAS o nome da categoria, em letras minúsculas.`,
+            },
+          ],
+        });
+        const out = resp.content
+          .filter((b): b is Anthropic.TextBlock => b.type === "text")
+          .map((b) => b.text)
+          .join("")
+          .trim()
+          .toLowerCase();
+
+        ctx.data.ai_classification = out;
+        return ok(action, label, `Classificado como: ${out}`, { ai_classification: out });
+      }
+
       case "wait_for_approval": {
         // Esta ação não envia o e-mail de fato aqui no runAction para evitar efeitos colaterais
         // se o runActionSequence tentar re-executar. O engine vai tratar o status "paused".
