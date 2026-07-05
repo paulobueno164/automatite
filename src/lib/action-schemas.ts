@@ -175,6 +175,13 @@ export const ACTION_SCHEMAS: Record<ActionType, ActionSchema> = {
       { key: "subject", label: "Assunto do e-mail", type: "text", placeholder: "Aprovação necessária: {nome}" },
     ],
   },
+  ai_classify: {
+    fields: [
+      { key: "text", label: "Texto para classificar", type: "textarea", placeholder: "{mensagem}", hint: "O conteúdo que a IA deve analisar." },
+      { key: "categories", label: "Categorias", type: "text", placeholder: "urgente, suporte, elogio", hint: "Lista de categorias separadas por vírgula." },
+    ],
+    resolveProvider: () => "anthropic",
+  },
   log: {
     fields: [{ key: "message", label: "Mensagem", type: "text", placeholder: "Registro de debug" }],
   },
@@ -197,6 +204,7 @@ export const ACTION_DEFAULTS: Record<ActionType, Record<string, unknown>> = {
   send_discord: { text: "" },
   transform: { instruction: "" },
   wait_for_approval: { to: "{user_email}", subject: "Aprovação pendente" },
+  ai_classify: { text: "", categories: "suporte, vendas, financeiro" },
   log: { message: "" },
 };
 
