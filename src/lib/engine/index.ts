@@ -1,4 +1,5 @@
 import { randomBytes } from "crypto";
+import { Automation, User } from "@prisma/client";
 import { prisma } from "../db";
 import { Action, ExecutionStep, Trigger } from "../flow-types";
 import { resolveApiKey } from "../anthropic";
@@ -22,12 +23,15 @@ export class ExecutionLimitError extends Error {
 export async function runAutomation(
   automationId: string,
   payload: Record<string, unknown>,
-  options: { isInternal?: boolean } = {}
+  options: { isInternal?: boolean; automation?: Automation & { user: User } } = {}
 ): Promise<{ executionId: string; status: string; steps: ExecutionStep[]; userId: string }> {
-  const automation = await prisma.automation.findUnique({
-    where: { id: automationId },
-    include: { user: true },
-  });
+  // Bolt Optimization: Use pre-hydrated automation if provided to avoid N+1 queries.
+  const automation =
+    options.automation ??
+    (await prisma.automation.findUnique({
+      where: { id: automationId },
+      include: { user: true },
+    }));
   if (!automation) throw new Error("Automação não encontrada");
   if (!automation.active) throw new Error("Automação está inativa");
 
@@ -253,9 +257,10 @@ export async function resumeAutomation(
  * e pelo scheduler in-process (instrumentation).
  */
 export async function runDueSchedules(now: Date = new Date()): Promise<{ ran: number; ids: string[] }> {
+  // Bolt Optimization: Pre-fetch user relation to avoid N+1 queries during batch runs.
   const due = await prisma.automation.findMany({
     where: { active: true, nextRunAt: { not: null, lte: now } },
-    select: { id: true, triggerJson: true },
+    include: { user: true },
   });
 
   const ids: string[] = [];
@@ -275,7 +280,7 @@ export async function runDueSchedules(now: Date = new Date()): Promise<{ ran: nu
       await runAutomation(
         a.id,
         { _trigger: "schedule", _firedAt: now.toISOString() },
-        { isInternal: true }
+        { isInternal: true, automation: a }
       );
       ids.push(a.id);
     } catch {
