@@ -6,6 +6,9 @@ describe("isSafeUrl", () => {
     expect(isSafeUrl("https://google.com")).toBe(true);
     expect(isSafeUrl("http://example.com/api")).toBe(true);
     expect(isSafeUrl("https://api.github.com/users/octocat")).toBe(true);
+    expect(isSafeUrl("https://facebook.com")).toBe(true);
+    expect(isSafeUrl("https://fedora.org")).toBe(true);
+    expect(isSafeUrl("https://10.example.com")).toBe(true);
   });
 
   it("should block localhost and loopback", () => {
@@ -26,6 +29,19 @@ describe("isSafeUrl", () => {
 
   it("should block link-local IPs", () => {
     expect(isSafeUrl("http://169.254.169.254")).toBe(false);
+  });
+
+  it("should block Shared Address Space (RFC 6598)", () => {
+    expect(isSafeUrl("http://100.64.0.1")).toBe(false);
+    expect(isSafeUrl("http://100.127.255.255")).toBe(false);
+    expect(isSafeUrl("http://100.63.255.255")).toBe(true);
+    expect(isSafeUrl("http://100.128.0.0")).toBe(true);
+  });
+
+  it("should block private and link-local IPv6", () => {
+    expect(isSafeUrl("http://[fc00::1]")).toBe(false);
+    expect(isSafeUrl("http://[fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]")).toBe(false);
+    expect(isSafeUrl("http://[fe80::1]")).toBe(false);
   });
 
   it("should block .local domains", () => {

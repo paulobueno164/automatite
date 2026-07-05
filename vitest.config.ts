@@ -6,5 +6,6 @@ export default defineConfig({
     alias: {
       'server-only': path.resolve(__dirname, './src/lib/server-only-mock.ts'),
     },
+    include: ['**/*.test.ts'],
   },
 });
