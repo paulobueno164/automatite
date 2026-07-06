@@ -175,6 +175,17 @@ export const ACTION_SCHEMAS: Record<ActionType, ActionSchema> = {
       { key: "subject", label: "Assunto do e-mail", type: "text", placeholder: "Aprovação necessária: {nome}" },
     ],
   },
+  loop: {
+    fields: [
+      {
+        key: "items",
+        label: "Lista de itens",
+        type: "textarea",
+        placeholder: "{lista_de_itens}",
+        hint: "Pode ser um array JSON, uma string separada por vírgula ou um placeholder {campo}.",
+      },
+    ],
+  },
   log: {
     fields: [{ key: "message", label: "Mensagem", type: "text", placeholder: "Registro de debug" }],
   },
@@ -197,6 +208,7 @@ export const ACTION_DEFAULTS: Record<ActionType, Record<string, unknown>> = {
   send_discord: { text: "" },
   transform: { instruction: "" },
   wait_for_approval: { to: "{user_email}", subject: "Aprovação pendente" },
+  loop: { items: "", loop_actions: [] },
   log: { message: "" },
 };
 
