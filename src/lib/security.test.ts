@@ -11,8 +11,11 @@ describe("isSafeUrl", () => {
   it("should block localhost and loopback", () => {
     expect(isSafeUrl("http://localhost")).toBe(false);
     expect(isSafeUrl("http://127.0.0.1")).toBe(false);
+    expect(isSafeUrl("http://127.1")).toBe(false);
+    expect(isSafeUrl("http://2130706433")).toBe(false); // 127.0.0.1 in decimal
     expect(isSafeUrl("http://0.0.0.0")).toBe(false);
     expect(isSafeUrl("http://[::1]")).toBe(false);
+    expect(isSafeUrl("http://[0:0:0:0:0:0:0:1]")).toBe(false);
     expect(isSafeUrl("https://localhost:3000")).toBe(false);
   });
 
@@ -26,6 +29,12 @@ describe("isSafeUrl", () => {
 
   it("should block link-local IPs", () => {
     expect(isSafeUrl("http://169.254.169.254")).toBe(false);
+  });
+
+  it("should block IPv6 private and link-local ranges", () => {
+    expect(isSafeUrl("http://[fc00::1]")).toBe(false);
+    expect(isSafeUrl("http://[fd00::1]")).toBe(false);
+    expect(isSafeUrl("http://[fe80::1]")).toBe(false);
   });
 
   it("should block .local domains", () => {

@@ -1,52 +1,48 @@
-import { describe, it } from "node:test";
-import assert from "node:assert";
-import { isValidCron, computeNextRun, describeCron } from "./schedule.js";
+import { describe, it, expect } from "vitest";
+import { isValidCron, computeNextRun, describeCron } from "./schedule";
 
 describe("schedule", () => {
   describe("isValidCron", () => {
     it("returns true for valid cron strings", () => {
-      assert.strictEqual(isValidCron("*/5 * * * *"), true);
-      assert.strictEqual(isValidCron("0 9 * * *"), true);
-      assert.strictEqual(isValidCron("0 18 * * *"), true);
-      assert.strictEqual(isValidCron("0 9 * * 1"), true);
-      assert.strictEqual(isValidCron("0 9 1 * *"), true);
-      assert.strictEqual(isValidCron("0 0 1 1 *"), true);
-
-      // Note: cron-parser seemingly allows empty strings to default to something, or might parse short ones
-      // Let's only test the cases that cron-parser specifically throws for
+      expect(isValidCron("*/5 * * * *")).toBe(true);
+      expect(isValidCron("0 9 * * *")).toBe(true);
+      expect(isValidCron("0 18 * * *")).toBe(true);
+      expect(isValidCron("0 9 * * 1")).toBe(true);
+      expect(isValidCron("0 9 1 * *")).toBe(true);
+      expect(isValidCron("0 0 1 1 *")).toBe(true);
     });
 
     it("returns false for invalid cron strings", () => {
-      assert.strictEqual(isValidCron("invalid"), false);
-      assert.strictEqual(isValidCron("60 * * * *"), false); // minute out of range
-      assert.strictEqual(isValidCron("0 24 * * *"), false); // hour out of range
-      assert.strictEqual(isValidCron("0 0 32 * *"), false); // day out of range
-      assert.strictEqual(isValidCron("0 0 1 13 *"), false); // month out of range
-      assert.strictEqual(isValidCron("0 0 1 1 8"), false); // day of week out of range
+      expect(isValidCron("invalid")).toBe(false);
+      expect(isValidCron("60 * * * *")).toBe(false); // minute out of range
+      expect(isValidCron("0 24 * * *")).toBe(false); // hour out of range
+      expect(isValidCron("0 0 32 * *")).toBe(false); // day out of range
+      expect(isValidCron("0 0 1 13 *")).toBe(false); // month out of range
+      expect(isValidCron("0 0 1 1 8")).toBe(false); // day of week out of range
     });
   });
 
   describe("computeNextRun", () => {
     it("returns a Date object for valid cron strings", () => {
       const result = computeNextRun("*/5 * * * *");
-      assert.ok(result instanceof Date);
+      expect(result).toBeInstanceOf(Date);
     });
 
     it("returns null for invalid cron strings", () => {
-      assert.strictEqual(computeNextRun("invalid"), null);
-      assert.strictEqual(computeNextRun("60 * * * *"), null);
+      expect(computeNextRun("invalid")).toBe(null);
+      expect(computeNextRun("60 * * * *")).toBe(null);
     });
   });
 
   describe("describeCron", () => {
     it("returns the preset label if it matches a preset", () => {
-      assert.strictEqual(describeCron("*/5 * * * *"), "A cada 5 minutos");
-      assert.strictEqual(describeCron("0 9 * * *"), "Todo dia às 9h");
+      expect(describeCron("*/5 * * * *")).toBe("A cada 5 minutos");
+      expect(describeCron("0 9 * * *")).toBe("Todo dia às 9h");
     });
 
     it("returns a fallback string if it does not match a preset", () => {
-      assert.strictEqual(describeCron("0 0 1 1 *"), "cron: 0 0 1 1 *");
-      assert.strictEqual(describeCron("invalid"), "cron: invalid");
+      expect(describeCron("0 0 1 1 *")).toBe("cron: 0 0 1 1 *");
+      expect(describeCron("invalid")).toBe("cron: invalid");
     });
   });
 });
