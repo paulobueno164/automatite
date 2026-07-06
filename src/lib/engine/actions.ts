@@ -28,11 +28,24 @@ export type EngineContext = {
   getIntegrations: () => Promise<Record<string, Credentials>>;
 };
 
+/** Busca valor em objeto aninhado usando string path (ex: "user.name"). */
+function getDeep(obj: any, path: string): any {
+  if (!path) return undefined;
+  return path.split(".").reduce((o, i) => (o && typeof o === "object" ? o[i] : undefined), obj);
+}
+
 /** Substitui placeholders {campo} numa string usando o contexto. */
-function interpolate(value: unknown, ctx: EngineContext): unknown {
+export function interpolate(value: unknown, ctx: EngineContext): unknown {
   if (typeof value === "string") {
+    // Se a string for EXATAMENTE um placeholder, retorna o valor original (preserva arrays/objetos)
+    const exactMatch = value.match(/^\{([\w.]+)\}$/);
+    if (exactMatch) {
+      const v = getDeep(ctx.data, exactMatch[1]);
+      if (v !== undefined && v !== null) return v;
+    }
+
     return value.replace(/\{([\w.]+)\}/g, (_, key) => {
-      const v = ctx.data[key];
+      const v = getDeep(ctx.data, key);
       return v === undefined || v === null ? `{${key}}` : String(v);
     });
   }
@@ -50,6 +63,27 @@ function interpolate(value: unknown, ctx: EngineContext): unknown {
  * Cada ação tenta a integração real quando há credencial conectada; senão,
  * cai em modo mock (registra no log sem chamar o serviço externo).
  */
+/** Tenta converter diversos formatos (JSON, CSV, string única) em uma lista de itens para loop. */
+export function parseLoopItems(input: unknown): any[] {
+  if (Array.isArray(input)) return input;
+  if (typeof input === "string") {
+    const trimmed = input.trim();
+    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+        // falha no parse JSON, segue para CSV
+      }
+    }
+    if (trimmed.includes(",")) {
+      return trimmed.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+    return trimmed ? [trimmed] : [];
+  }
+  return input ? [input] : [];
+}
+
 export async function runAction(action: Action, ctx: EngineContext): Promise<ExecutionStep> {
   const params = interpolate(action.params ?? {}, ctx) as Record<string, unknown>;
   const label = action.label || action.type;
@@ -341,6 +375,41 @@ export async function runAction(action: Action, ctx: EngineContext): Promise<Exe
           condition_result: result,
           reason: out,
         });
+      }
+
+      case "ai_classify": {
+        const text = String(params.text ?? "");
+        const categories = String(params.categories ?? "");
+        if (!text || !categories) return fail(action, label, "Texto e categorias são obrigatórios");
+        if (!ctx.apiKey) return fail(action, label, "Chave da Anthropic não configurada");
+
+        const client = new Anthropic({ apiKey: ctx.apiKey });
+        const resp = await client.messages.create({
+          model: process.env.ANTHROPIC_MODEL || "claude-3-5-sonnet-20240620",
+          max_tokens: 100,
+          messages: [
+            {
+              role: "user",
+              content: `Classifique o seguinte texto em EXATAMENTE UMA das categorias: ${categories}\n\nTexto: ${text}\n\nRetorne APENAS o nome da categoria escolhida, sem explicações nem pontuação adicional.`,
+            },
+          ],
+        });
+        const out = resp.content
+          .filter((b): b is Anthropic.TextBlock => b.type === "text")
+          .map((b) => b.text)
+          .join("")
+          .trim();
+
+        ctx.data.ai_classification = out;
+        return ok(action, label, `Classificado como: ${out}`, { ai_classification: out });
+      }
+
+      case "loop": {
+        const items = parseLoopItems(params.items);
+        if (items.length === 0) {
+          return ok(action, label, "Lista vazia, pulando repetição", { loop_items_count: 0 });
+        }
+        return ok(action, label, `Iniciando repetição com ${items.length} itens`, { loop_items_count: items.length });
       }
 
       case "transform": {
