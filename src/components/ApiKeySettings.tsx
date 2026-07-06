@@ -10,6 +10,17 @@ export function ApiKeySettings({ keys, appOrigin }: { keys: KeyRow[]; appOrigin:
   const [busy, setBusy] = useState(false);
   const [newKey, setNewKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      console.error("Failed to copy:", err);
+    }
+  }
 
   async function generate() {
     setError(null);
@@ -29,6 +40,7 @@ export function ApiKeySettings({ keys, appOrigin }: { keys: KeyRow[]; appOrigin:
   }
 
   async function revoke(id: string) {
+    if (!confirm("Tem certeza que deseja revogar esta chave? Esta ação não pode ser desfeita.")) return;
     setBusy(true);
     await fetch(`/api/settings/api-key?id=${id}`, { method: "DELETE" });
     router.refresh();
@@ -75,13 +87,32 @@ export function ApiKeySettings({ keys, appOrigin }: { keys: KeyRow[]; appOrigin:
       {newKey && (
         <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm">
           <p className="font-medium text-green-800">Chave criada — copie agora:</p>
-          <code className="mt-1 block break-all rounded bg-white p-2 text-xs">{newKey}</code>
+          <div className="mt-1 flex items-center gap-2">
+            <code className="block flex-1 break-all rounded bg-white p-2 text-xs">{newKey}</code>
+            <button
+              onClick={() => handleCopy(newKey)}
+              className="btn-ghost shrink-0 px-3 py-1.5 text-xs"
+              aria-label="Copiar chave API"
+            >
+              {copied ? "Copiado!" : "Copiar"}
+            </button>
+          </div>
         </div>
       )}
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       <button onClick={generate} disabled={busy} className="btn-primary">
+        {busy && (
+          <svg className="mr-2 h-4 w-4 animate-spin" viewBox="0 0 24 24">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+            <path
+              className="opacity-75"
+              fill="currentColor"
+              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+            />
+          </svg>
+        )}
         {busy ? "Gerando…" : "Gerar nova chave"}
       </button>
     </div>
