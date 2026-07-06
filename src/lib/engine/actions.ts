@@ -28,21 +28,65 @@ export type EngineContext = {
   getIntegrations: () => Promise<Record<string, Credentials>>;
 };
 
+/** Busca um valor em um objeto usando notação de pontos (ex: "user.name"). */
+function getDeep(obj: Record<string, any>, path: string): any {
+  return path.split(".").reduce((acc, part) => {
+    if (acc && typeof acc === "object" && part in acc) return acc[part];
+    return undefined;
+  }, obj);
+}
+
 /** Substitui placeholders {campo} numa string usando o contexto. */
-function interpolate(value: unknown, ctx: EngineContext): unknown {
+export function interpolate(value: unknown, ctx: EngineContext): unknown {
   if (typeof value === "string") {
+    // Se a string for exatamente um placeholder, tenta retornar o valor original (objeto/array)
+    const exactMatch = value.match(/^\{([\w.]+)\}$/);
+    if (exactMatch) {
+      const key = exactMatch[1];
+      const val = getDeep(ctx.data, key);
+      if (val !== undefined && val !== null) return val;
+    }
+
     return value.replace(/\{([\w.]+)\}/g, (_, key) => {
-      const v = ctx.data[key];
+      const v = getDeep(ctx.data, key);
       return v === undefined || v === null ? `{${key}}` : String(v);
     });
   }
-  if (Array.isArray(value)) return value.map((v) => interpolate(v, ctx));
+  if (Array.isArray(value)) {
+    return value.map((v) => interpolate(v, ctx));
+  }
   if (value && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, interpolate(v, ctx)])
     );
   }
   return value;
+}
+
+/**
+ * Tenta transformar a entrada do loop em um array.
+ * Aceita array JSON, string separada por vírgula ou um valor único.
+ */
+export function parseLoopItems(items: unknown): unknown[] {
+  if (Array.isArray(items)) return items;
+  if (typeof items === "string") {
+    const trimmed = items.trim();
+    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+        // falha no parse, trata como string comum abaixo
+      }
+    }
+    if (trimmed.includes(",")) {
+      return trimmed.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+    if (trimmed) return [trimmed];
+    return [];
+  }
+  if (items !== null && items !== undefined) return [items];
+  return [];
 }
 
 /**
@@ -380,6 +424,13 @@ export async function runAction(action: Action, ctx: EngineContext): Promise<Exe
           detail: `Aguardando aprovação manual de ${params.to ?? "administrador"}`,
           output: { to: params.to, subject: params.subject },
         };
+      }
+
+      case "loop": {
+        const items = parseLoopItems(params.items);
+        return ok(action, label, `Iniciando repetição para ${items.length} itens`, {
+          item_count: items.length,
+        });
       }
 
       default:
