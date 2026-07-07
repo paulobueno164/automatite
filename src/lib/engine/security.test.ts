@@ -76,4 +76,14 @@ describe("Security - runAutomation", () => {
     const result = await runAutomation("auto-1", {}, { isInternal: true });
     expect(result.status).toBe("success");
   });
+
+  it("should skip database lookup if automation is provided in options (optimization)", async () => {
+    (prisma.execution.create as any).mockResolvedValue({ id: "exec-1" });
+
+    const result = await runAutomation("auto-1", {}, { automation: mockAutomation as any });
+
+    expect(prisma.automation.findUnique).not.toHaveBeenCalled();
+    expect(result.userId).toBe("user-1");
+    expect(result.status).toBe("success");
+  });
 });
