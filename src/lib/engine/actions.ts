@@ -28,12 +28,43 @@ export type EngineContext = {
   getIntegrations: () => Promise<Record<string, Credentials>>;
 };
 
+/**
+ * Converte uma entrada de loop em array de itens.
+ * Aceita: array JSON, string separada por vírgula, ou um único valor.
+ */
+export function parseLoopItems(input: unknown): unknown[] {
+  if (Array.isArray(input)) return input;
+  if (typeof input === "string") {
+    const trimmed = input.trim();
+    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+        // cai para o split por vírgula
+      }
+    }
+    return trimmed.split(",").map((s) => s.trim()).filter(Boolean);
+  }
+  return input ? [input] : [];
+}
+
 /** Substitui placeholders {campo} numa string usando o contexto. */
-function interpolate(value: unknown, ctx: EngineContext): unknown {
+export function interpolate(value: unknown, ctx: EngineContext): unknown {
   if (typeof value === "string") {
+    // Caso especial: se a string for EXATAMENTE um placeholder "{key}", retorna o valor bruto (array, objeto, etc.)
+    const match = value.match(/^\{([\w.]+)\}$/);
+    if (match) {
+      const key = match[1];
+      const v = ctx.data[key];
+      return v !== undefined && v !== null ? v : value;
+    }
+
     return value.replace(/\{([\w.]+)\}/g, (_, key) => {
       const v = ctx.data[key];
-      return v === undefined || v === null ? `{${key}}` : String(v);
+      if (v === undefined || v === null) return `{${key}}`;
+      if (typeof v === "object") return JSON.stringify(v);
+      return String(v);
     });
   }
   if (Array.isArray(value)) return value.map((v) => interpolate(v, ctx));
@@ -380,6 +411,14 @@ export async function runAction(action: Action, ctx: EngineContext): Promise<Exe
           detail: `Aguardando aprovação manual de ${params.to ?? "administrador"}`,
           output: { to: params.to, subject: params.subject },
         };
+      }
+
+      case "loop": {
+        const items = parseLoopItems(params.items);
+        if (items.length === 0) {
+          return ok(action, label, "Nenhum item para iterar (lista vazia)");
+        }
+        return ok(action, label, `Iterando sobre ${items.length} itens`, { items });
       }
 
       default:
