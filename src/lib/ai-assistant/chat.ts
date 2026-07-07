@@ -47,6 +47,8 @@ REGRAS:
 12. Novas capacidades de Automação:
     - "analyze_image": use para ler dados de imagens (recibos, documentos, fotos). Requer params: { "image_url": "{placeholder_da_imagem}", "prompt": "o que procurar" }.
     - "condition": use para criar fluxos inteligentes. O passo "condition" avalia uma pergunta e você deve colocar as ações seguintes dentro de "if_true" ou "if_false" nos params do "condition". Ex: { "type": "condition", "params": { "prompt": "É urgente?", "if_true": [...ações...], "if_false": [...ações...] } }.
+    - "router": ramificação múltipla inteligente. Use "categories" (nomes separados por vírgula) e crie um ramo nos params para cada categoria. Ex: { "type": "router", "params": { "prompt": "Qual o assunto?", "categories": "suporte, vendas", "suporte": [...ações...], "vendas": [...ações...] } }.
+    - "loop": itera sobre uma lista. Use "items" (placeholder do array) e coloque as ações repetidas em "loop_actions". Dentro do loop, use {loop_item} para acessar o item atual. Ex: { "type": "loop", "params": { "items": "{items}", "loop_actions": [...ações...] } }.
   - "delay": use para pausar o fluxo por alguns segundos. Params: { "seconds": 10 }. Máximo 60.
   - "send_slack": use para enviar notificações para o Slack. Params: { "channel": "#vendas", "text": "Novo lead: {nome}" }.
   - "send_discord": use para enviar notificações para o Discord via Webhook. Params: { "text": "Novo lead: {nome}", "webhookUrl": "opcional_url" }.
