@@ -32,6 +32,20 @@ describe("isSafeUrl", () => {
     expect(isSafeUrl("http://myserver.local")).toBe(false);
   });
 
+  it("should block IPv6 private ranges and link-local", () => {
+    expect(isSafeUrl("http://[fc00::1]")).toBe(false);
+    expect(isSafeUrl("http://[fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]")).toBe(false);
+    expect(isSafeUrl("http://[fe80::1]")).toBe(false);
+    expect(isSafeUrl("http://[febf::1]")).toBe(false);
+    expect(isSafeUrl("http://[::1]")).toBe(false);
+  });
+
+  it("should allow legitimate domains starting with fc/fd/fe", () => {
+    expect(isSafeUrl("https://fcc.gov")).toBe(true);
+    expect(isSafeUrl("https://federal.gov")).toBe(true);
+    expect(isSafeUrl("https://fdic.gov")).toBe(true);
+  });
+
   it("should block non-http/https protocols", () => {
     expect(isSafeUrl("file:///etc/passwd")).toBe(false);
     expect(isSafeUrl("ftp://example.com")).toBe(false);
