@@ -175,6 +175,18 @@ export const ACTION_SCHEMAS: Record<ActionType, ActionSchema> = {
       { key: "subject", label: "Assunto do e-mail", type: "text", placeholder: "Aprovação necessária: {nome}" },
     ],
   },
+  loop: {
+    fields: [
+      { key: "items", label: "Lista de itens", type: "text", placeholder: "{items}", hint: "Placeholder que contém um array de itens." },
+    ],
+  },
+  router: {
+    fields: [
+      { key: "prompt", label: "Instrução de roteamento", type: "textarea", placeholder: "Classifique o e-mail em: suporte, vendas ou outro.", hint: "A IA decidirá o caminho baseado nesta instrução." },
+      { key: "categories", label: "Categorias (separadas por vírgula)", type: "text", placeholder: "suporte, vendas, outro", hint: "Os nomes exatos dos caminhos que você criará." },
+    ],
+    resolveProvider: () => "anthropic",
+  },
   log: {
     fields: [{ key: "message", label: "Mensagem", type: "text", placeholder: "Registro de debug" }],
   },
@@ -197,6 +209,8 @@ export const ACTION_DEFAULTS: Record<ActionType, Record<string, unknown>> = {
   send_discord: { text: "" },
   transform: { instruction: "" },
   wait_for_approval: { to: "{user_email}", subject: "Aprovação pendente" },
+  loop: { items: "" },
+  router: { prompt: "", categories: "" },
   log: { message: "" },
 };
 

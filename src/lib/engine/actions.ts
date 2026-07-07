@@ -29,8 +29,16 @@ export type EngineContext = {
 };
 
 /** Substitui placeholders {campo} numa string usando o contexto. */
-function interpolate(value: unknown, ctx: EngineContext): unknown {
+export function interpolate(value: unknown, ctx: EngineContext): unknown {
   if (typeof value === "string") {
+    // Se for EXATAMENTE um placeholder "{campo}", retorna o valor original (preservando tipo se for array/objeto)
+    const match = value.match(/^\{([\w.]+)\}$/);
+    if (match) {
+      const key = match[1];
+      const v = ctx.data[key];
+      return v === undefined || v === null ? value : v;
+    }
+
     return value.replace(/\{([\w.]+)\}/g, (_, key) => {
       const v = ctx.data[key];
       return v === undefined || v === null ? `{${key}}` : String(v);
@@ -43,6 +51,26 @@ function interpolate(value: unknown, ctx: EngineContext): unknown {
     );
   }
   return value;
+}
+
+export function parseLoopItems(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+        // ignore
+      }
+    }
+    if (trimmed.includes(",")) {
+      return trimmed.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+    if (trimmed) return [trimmed];
+  }
+  return [];
 }
 
 /**
@@ -380,6 +408,55 @@ export async function runAction(action: Action, ctx: EngineContext): Promise<Exe
           detail: `Aguardando aprovação manual de ${params.to ?? "administrador"}`,
           output: { to: params.to, subject: params.subject },
         };
+      }
+
+      case "loop": {
+        const items = parseLoopItems(params.items);
+        if (items.length === 0 && params.items) {
+          // Se tinha algo mas resultou em vazio, pode ser erro de formato
+          if (typeof params.items === "string" && params.items.includes("{")) {
+            return fail(action, label, `O placeholder ${params.items} não resultou em uma lista válida.`);
+          }
+        }
+        return ok(action, label, `Iniciando loop com ${items.length} itens`, { items_count: items.length });
+      }
+
+      case "router": {
+        const prompt = String(params.prompt ?? "");
+        const categoriesStr = String(params.categories ?? "");
+        if (!prompt) return fail(action, label, "Instrução (prompt) ausente");
+        if (!categoriesStr) return fail(action, label, "Categorias ausentes");
+        if (!ctx.apiKey) return fail(action, label, "Chave da Anthropic não configurada");
+
+        const categories = categoriesStr.split(",").map((c) => c.trim()).filter(Boolean);
+        const client = new Anthropic({ apiKey: ctx.apiKey });
+        const resp = await client.messages.create({
+          model: process.env.ANTHROPIC_MODEL || "claude-3-5-sonnet-20240620",
+          max_tokens: 100,
+          messages: [
+            {
+              role: "user",
+              content: `Classifique os dados abaixo em EXATAMENTE UMA destas categorias: ${categories.join(
+                ", "
+              )}.\n\nInstrução: ${prompt}\n\nDados: ${JSON.stringify(
+                ctx.data
+              )}\n\nResponda APENAS o nome da categoria escolhida.`,
+            },
+          ],
+        });
+        const out = resp.content
+          .filter((b): b is Anthropic.TextBlock => b.type === "text")
+          .map((b) => b.text)
+          .join("")
+          .trim();
+
+        // Tenta encontrar a categoria exata (case-insensitive)
+        const matched = categories.find((c) => out.toLowerCase().includes(c.toLowerCase())) || out;
+
+        return ok(action, label, `Roteado para: ${matched}`, {
+          router_result: matched,
+          ai_response: out,
+        });
       }
 
       default:

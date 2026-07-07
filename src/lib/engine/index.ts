@@ -5,7 +5,7 @@ import { resolveApiKey } from "../anthropic";
 import { getTier, startOfMonth } from "../tiers";
 import { loadUserIntegrations } from "../integrations";
 import { computeNextRun } from "../schedule";
-import { runAction, EngineContext } from "./actions";
+import { runAction, EngineContext, interpolate, parseLoopItems } from "./actions";
 import { captureFormToCrm } from "../capture-form-crm";
 
 export class ExecutionLimitError extends Error {
@@ -133,18 +133,62 @@ async function runActionSequence(
     const remainingPath = parts.slice(2).join(".");
 
     const action = actions[currentIndex];
-    const branchActions = action.params?.[branchKey];
 
-    if (Array.isArray(branchActions)) {
-      const subResult = await runActionSequence(branchActions, ctx, steps, {
-        resumePath: remainingPath || undefined,
-      });
-      if (subResult.paused) {
-        return { paused: true, pausedPath: `${currentIndex}.${branchKey}.${subResult.pausedPath}` };
+    if (branchKey === "loop_actions") {
+      const parts = remainingPath.split(".");
+      const itemIndex = parseInt(parts[0], 10);
+      const subRemainingPath = parts.slice(1).join(".");
+
+      const items = parseLoopItems(interpolate(action.params?.items, ctx));
+      const loopActions = action.params?.loop_actions;
+
+      if (items.length > 0 && Array.isArray(loopActions)) {
+        const originalItem = ctx.data.loop_item;
+        const originalIndex = ctx.data.loop_index;
+
+        // Retoma o item que estava pausado
+        ctx.data.loop_item = items[itemIndex];
+        ctx.data.loop_index = itemIndex;
+
+        const subResult = await runActionSequence(loopActions, ctx, steps, {
+          resumePath: subRemainingPath || undefined,
+        });
+
+        if (subResult.paused) {
+          ctx.data.loop_item = originalItem;
+          ctx.data.loop_index = originalIndex;
+          return { paused: true, pausedPath: `${currentIndex}.loop_actions.${itemIndex}.${subResult.pausedPath}` };
+        }
+
+        // Após retomar o item pausado, continua o loop para os itens RESTANTES
+        for (let j = itemIndex + 1; j < items.length; j++) {
+          ctx.data.loop_item = items[j];
+          ctx.data.loop_index = j;
+
+          const loopSubResult = await runActionSequence(loopActions, ctx, steps);
+          if (loopSubResult.paused) {
+            ctx.data.loop_item = originalItem;
+            ctx.data.loop_index = originalIndex;
+            return { paused: true, pausedPath: `${currentIndex}.loop_actions.${j}.${loopSubResult.pausedPath}` };
+          }
+        }
+
+        ctx.data.loop_item = originalItem;
+        ctx.data.loop_index = originalIndex;
+      }
+    } else {
+      const branchActions = action.params?.[branchKey];
+      if (Array.isArray(branchActions)) {
+        const subResult = await runActionSequence(branchActions, ctx, steps, {
+          resumePath: remainingPath || undefined,
+        });
+        if (subResult.paused) {
+          return { paused: true, pausedPath: `${currentIndex}.${branchKey}.${subResult.pausedPath}` };
+        }
       }
     }
 
-    // Após terminar o ramo que estava pausado, continua a partir da próxima ação DESTE nível.
+    // Após terminar o ramo ou loop que estava pausado, continua a partir da próxima ação DESTE nível.
     return runActionSequence(actions, ctx, steps, { startIndex: currentIndex + 1 });
   }
 
@@ -157,17 +201,52 @@ async function runActionSequence(
       return { paused: true, pausedPath: String(i) };
     }
 
-    // Se for uma condição e tiver ramos, executa o ramo correspondente.
-    if (action.type === "condition" && step.status === "success") {
-      const result = (step.output as any)?.condition_result === true;
-      const branchKey = result ? "if_true" : "if_false";
-      const branchActions = action.params?.[branchKey];
+    // Suporte a ramificações (branching)
+    if (step.status === "success") {
+      let branchKey: string | undefined;
 
-      if (Array.isArray(branchActions) && branchActions.length > 0) {
-        const subResult = await runActionSequence(branchActions, ctx, steps);
-        if (subResult.paused) {
-          return { paused: true, pausedPath: `${i}.${branchKey}.${subResult.pausedPath}` };
+      if (action.type === "condition") {
+        branchKey = (step.output as any)?.condition_result === true ? "if_true" : "if_false";
+      } else if (action.type === "router") {
+        branchKey = (step.output as any)?.router_result;
+      }
+
+      if (branchKey) {
+        const branchActions = action.params?.[branchKey];
+        if (Array.isArray(branchActions) && branchActions.length > 0) {
+          const subResult = await runActionSequence(branchActions, ctx, steps);
+          if (subResult.paused) {
+            return { paused: true, pausedPath: `${i}.${branchKey}.${subResult.pausedPath}` };
+          }
         }
+      }
+    }
+
+    // Suporte a Loop (iteração)
+    if (action.type === "loop" && step.status === "success") {
+      const items = parseLoopItems(interpolate(action.params?.items, ctx));
+      const loopActions = action.params?.loop_actions;
+
+      if (items.length > 0 && Array.isArray(loopActions) && loopActions.length > 0) {
+        const originalItem = ctx.data.loop_item;
+        const originalIndex = ctx.data.loop_index;
+
+        for (let j = 0; j < items.length; j++) {
+          ctx.data.loop_item = items[j];
+          ctx.data.loop_index = j;
+
+          const subResult = await runActionSequence(loopActions, ctx, steps);
+          // Nota: não suportamos pausa dentro de loop nesta versão simplificada para evitar complexidade de estado
+          if (subResult.paused) {
+            // Se pausar, restauramos e retornamos (mas idealmente loops deveriam ser atômicos ou ter checkpoint)
+            ctx.data.loop_item = originalItem;
+            ctx.data.loop_index = originalIndex;
+            return { paused: true, pausedPath: `${i}.loop_actions.${j}.${subResult.pausedPath}` };
+          }
+        }
+
+        ctx.data.loop_item = originalItem;
+        ctx.data.loop_index = originalIndex;
       }
     }
   }
@@ -217,6 +296,14 @@ export async function resumeAutomation(
       return cachedIntegrations;
     },
   };
+
+  // Reconstrói ctx.data a partir dos outputs de passos anteriores de sucesso.
+  // Isso garante que variáveis geradas por IA (ai_output, transformed_output, etc) estejam disponíveis ao retomar.
+  for (const step of steps) {
+    if (step.status === "success" && step.output && typeof step.output === "object") {
+      Object.assign(ctx.data, step.output);
+    }
+  }
 
   // Retoma usando o pausedPath salvo
   const result = await runActionSequence(actions, ctx, steps, {
