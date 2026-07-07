@@ -31,7 +31,7 @@ import { verifySmtpCredentials } from "../smtp-verify";
 export type ToolResult = { ok: true; data: unknown } | { ok: false; error: string };
 
 async function ownedAutomation(userId: string, id: string) {
-  return prisma.automation.findFirst({ where: { id, userId } });
+  return prisma.automation.findFirst({ where: { id, userId }, include: { user: true } });
 }
 
 export async function executeAssistantTool(
@@ -592,7 +592,8 @@ export async function executeAssistantTool(
         const a = await ownedAutomation(userId, id);
         if (!a) return { ok: false, error: "Automação não encontrada" };
         const payload = JSON.parse(String(input.payload_json));
-        const result = await runAutomation(id, payload);
+        // Otimização: passamos o objeto 'a' (pre-fetched com user) para evitar query redundante.
+        const result = await runAutomation(id, payload, { automation: a });
         return { ok: true, data: result };
       }
 
