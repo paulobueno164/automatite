@@ -9,7 +9,18 @@ export function ApiKeySettings({ keys, appOrigin }: { keys: KeyRow[]; appOrigin:
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [newKey, setNewKey] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  async function handleCopy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      console.error("Failed to copy", err);
+    }
+  }
 
   async function generate() {
     setError(null);
@@ -74,8 +85,16 @@ export function ApiKeySettings({ keys, appOrigin }: { keys: KeyRow[]; appOrigin:
 
       {newKey && (
         <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm">
-          <p className="font-medium text-green-800">Chave criada — copie agora:</p>
-          <code className="mt-1 block break-all rounded bg-white p-2 text-xs">{newKey}</code>
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-medium text-green-800">Chave criada — copie agora:</p>
+            <button
+              onClick={() => handleCopy(newKey)}
+              className="rounded-md text-xs font-semibold text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1"
+            >
+              {copied ? "Copiado!" : "Copiar"}
+            </button>
+          </div>
+          <code className="mt-2 block break-all rounded bg-white p-2 text-xs">{newKey}</code>
         </div>
       )}
 
