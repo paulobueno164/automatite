@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isSafeUrl } from "./security";
+import { isSafeUrl, escapeHtml } from "./security";
 
 describe("isSafeUrl", () => {
   it("should allow safe public URLs", () => {
@@ -41,5 +41,22 @@ describe("isSafeUrl", () => {
   it("should handle invalid URLs", () => {
     expect(isSafeUrl("not-a-url")).toBe(false);
     expect(isSafeUrl("")).toBe(false);
+  });
+});
+
+describe("escapeHtml", () => {
+  it("should escape special characters", () => {
+    expect(escapeHtml("<script>")).toBe("&lt;script&gt;");
+    expect(escapeHtml('alert("xss")')).toBe("alert(&quot;xss&quot;)");
+    expect(escapeHtml("' OR 1=1")).toBe("&#039; OR 1=1");
+    expect(escapeHtml("a & b")).toBe("a &amp; b");
+  });
+
+  it("should handle strings without special characters", () => {
+    expect(escapeHtml("hello world")).toBe("hello world");
+  });
+
+  it("should escape all occurrences", () => {
+    expect(escapeHtml("<b></b>")).toBe("&lt;b&gt;&lt;/b&gt;");
   });
 });
