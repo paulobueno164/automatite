@@ -76,4 +76,12 @@ describe("Security - runAutomation", () => {
     const result = await runAutomation("auto-1", {}, { isInternal: true });
     expect(result.status).toBe("success");
   });
+
+  it("should skip findUnique if automation is provided in options", async () => {
+    (prisma.execution.create as any).mockResolvedValue({ id: "exec-1" });
+
+    await runAutomation("auto-1", {}, { automation: mockAutomation as any });
+
+    expect(prisma.automation.findUnique).not.toHaveBeenCalled();
+  });
 });
