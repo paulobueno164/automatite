@@ -28,6 +28,29 @@ export type EngineContext = {
   getIntegrations: () => Promise<Record<string, Credentials>>;
 };
 
+/**
+ * Converte a entrada do loop em uma lista (array) de itens.
+ * Suporta array real, string JSON de array ou string separada por vírgula.
+ */
+export function parseLoopItems(input: unknown): any[] {
+  if (Array.isArray(input)) return input;
+  if (typeof input === "string") {
+    const trimmed = input.trim();
+    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+        // cai no split por vírgula
+      }
+    }
+    if (trimmed === "") return [];
+    return trimmed.split(",").map((s) => s.trim());
+  }
+  if (input === undefined || input === null) return [];
+  return [input];
+}
+
 /** Substitui placeholders {campo} numa string usando o contexto. */
 function interpolate(value: unknown, ctx: EngineContext): unknown {
   if (typeof value === "string") {
@@ -380,6 +403,11 @@ export async function runAction(action: Action, ctx: EngineContext): Promise<Exe
           detail: `Aguardando aprovação manual de ${params.to ?? "administrador"}`,
           output: { to: params.to, subject: params.subject },
         };
+      }
+
+      case "loop": {
+        const items = parseLoopItems(params.items);
+        return ok(action, label, `Iniciando loop com ${items.length} itens`, { items });
       }
 
       default:
